@@ -4,13 +4,13 @@ An enablement kit for the **Arango Graph Analytics Engine (GAE)** and **GraphML*
 publicly available network graph: the business relationships between the ~30k networks
 (autonomous systems) registered in Europe and the Middle East.
 
-It is built to show *what these methods find and how you know it is right*, not just that they run.
-Every result can be checked against an independent source.
+It walks through the end-to-end workflow: load a real graph, run PageRank in GAE, generate embeddings
+with GraphML, and query the results in AQL.
 
-| Method | What it should find | How you check it |
+| Method | What it shows | How you check it |
 |---|---|---|
-| **PageRank** | The networks the region's traffic depends on: the big transit carriers | Agreement with the **customer cone** (CAIDA's standard ranking method) and with known carriers (Arelion, Deutsche Telekom, Orange, Telecom Italia Sparkle) |
-| **Node embeddings** | Networks that play a similar *role* (transit provider, access ISP, content network...) | The embedding never sees PeeringDB's network type, yet nearest neighbours share it far more often than chance |
+| **PageRank** | Which networks are most central, and how the answer changes with the edges you rank over | Compare with the **customer cone** (CAIDA's standard ranking method) and the networkx reference values |
+| **Node embeddings** | "Find networks like this one" by vector similarity | Sanity-check that similarities vary; compare with the FastRP reference embeddings |
 
 ## Contents
 
@@ -156,24 +156,20 @@ Telecom Italia Sparkle, Deutsche Telekom. Same algorithm, different edges, diffe
 Generate embeddings for the `asns` vertices of `as_graph` with GraphML and store them in an attribute
 such as **`emb_graphml`** (see the GraphML section of https://docs.arango.ai). GraphML generates the
 embeddings **unsupervised**, from graph structure alone, so the same vectors serve both uses: similarity
-search here, and features for a supervised model later. **Do not give the model `pdb_type` as a
-feature**. It is the held-out label used to judge the embeddings.
+search here, and features for a supervised model later.
 
 **Node features to select:** `log_n_providers`, `log_n_customers`, `log_n_peers` (written by
 `compute_baselines.py`). Use the log versions: the raw counts run from 1 to 4,000+ and, unscaled, they
-swamp the model. Leave out `pdb_type`, `pdb_scope`, `pdb_traffic` (the label or close proxies),
-names and identifiers, and `degree`, `pagerank_*`, `customer_cone` (already graph summaries).
+swamp the model. Leave out the PeeringDB fields (`pdb_type`, `pdb_scope`, `pdb_traffic`), which are
+self-reported and missing for ~75% of networks, names and identifiers, and `degree`, `pagerank_*`, `customer_cone` (already graph summaries).
 `cc` (country) is optional: without it, "similar" means similar role; with it, similar role *and* place.
 
-**Sanity check before trusting them:** query 13 should show agreement clearly above chance. For
-reference, `emb_fastrp` scores about 0.37 against a chance level of about 0.25 on this data. If
-query 11 returns similarity 1.0 for very different networks, the embeddings have collapsed (all
-vectors pointing the same way). Regenerate them with the log-scaled features.
+**Sanity check:** if query 11 returns similarity 1.0 for very different networks, the embeddings have
+collapsed (all vectors pointing the same way). Regenerate them with the log-scaled features.
 
-Then evaluate and use them:
+Then use them:
 
 ```bash
-python scripts/run_query.py queries/13_embedding_type_agreement.aql emb=emb_graphml
 python scripts/run_query.py queries/11_similar_networks.aql asn=2856 emb=emb_graphml
 python scripts/run_query.py queries/14_similar_but_not_connected.aql asn=5511 emb=emb_graphml
 ```
@@ -214,7 +210,6 @@ in each file's header, or paste the query into the web UI and supply the bind va
 | 10 | `pagerank_leader_per_country` | Highest-PageRank network per country |
 | 11 | `similar_networks` | Nearest neighbours by embedding, exact (`emb=`) |
 | 12 | `similar_networks_vector_index` | Same with a vector index (approximate) |
-| 13 | `embedding_type_agreement` | **The embedding validation:** neighbour type agreement vs chance |
 | 14 | `similar_but_not_connected` | Similar role, no direct link: lookalikes and potential peers |
 | 15 | `import_gae_pagerank` | **Writes.** Copies GAE PageRank output (`results=`) onto `asns.<attr>` |
 
@@ -229,8 +224,8 @@ Traversal queries start with `WITH asns`. Clusters require this for traversals o
 4. **PageRank (15 min):** run it in GAE, import the scores (query 15), look at the top 25 (query 08), then **check it** (query 09).
    Discuss the networks with high PageRank but a small cone: well-peered networks that are central
    without selling much transit. That is the insight degree counting misses.
-5. **Embeddings (15 min):** generate with GraphML, prove they encode role (query 13: agreement
-   vs chance), then use them: similar networks (11) and similar-but-not-connected (14).
+5. **Embeddings (15 min):** generate with GraphML, then use them: similar networks (11) and
+   similar-but-not-connected (14). Compare with `emb=emb_fastrp`.
 6. **Wrap-up:** what changes on a customer's graph (fraud rings, supply chains, telco topology): the
    same two questions, "what is central?" and "what looks like this?", plus the same discipline of
    checking results against something independent.
@@ -242,7 +237,8 @@ Traversal queries start with `WITH asns`. Clusters require this for traversals o
 - **High PageRank does not mean big network.** It means the region's paths depend on you. Content networks
   with heavy peering can rank surprisingly high, which is worth discussing.
 - **Embeddings capture structure only.** They will not know two networks are in the same country unless
-  that shows up in who connects to whom. Query 13 is the evidence. If agreement is near chance, say so.
+  that shows up in who connects to whom. Most networks (64%) have the same 1-2 providers and nothing
+  else, so for small networks "similar" mostly means "connected to the same providers".
 - **CAIDA relationships are inferred,** not ground truth. CAIDA reports high accuracy, but some edges
   will be wrong.
 - **Region cut.** Removing non-RIPE networks removes some providers. Networks that buy transit mainly

@@ -129,8 +129,10 @@ convergence settings.
 ## 6 · Generate node embeddings with GraphML
 
 Generate embeddings for the `asns` vertices of `as_graph` with GraphML and store them in an attribute
-such as **`emb_graphml`** (see the GraphML section of https://docs.arango.ai). **Do not give the model
-`pdb_type`**. It is the held-out label used to judge the embeddings.
+such as **`emb_graphml`** (see the GraphML section of https://docs.arango.ai). GraphML generates the
+embeddings **unsupervised**, from graph structure alone, so the same vectors serve both uses: similarity
+search here, and features for a supervised model later. **Do not give the model `pdb_type` as a
+feature**. It is the held-out label used to judge the embeddings.
 
 Then evaluate and use them:
 

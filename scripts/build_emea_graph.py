@@ -85,7 +85,12 @@ def read_relationships(path: str) -> list[tuple[int, int, int]]:
 
 
 def read_peeringdb(path: str) -> dict[int, dict]:
-    data = json.load(_open(path))
+    """Accepts either the live API response (/api/net -> {"data": [...]}) or a CAIDA PeeringDB
+    archive dump (peeringdb_2_dump_YYYY_MM_DD.json -> {"net": {"data": [...]}, "org": ..., ...})."""
+    with _open(path) as f:
+        data = json.load(f)
+    if isinstance(data, dict) and "net" in data:
+        data = data["net"]
     rows = data.get("data", data) if isinstance(data, dict) else data
     out = {}
     for n in rows:

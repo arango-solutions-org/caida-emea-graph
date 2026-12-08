@@ -1,7 +1,7 @@
 # Uses the newest matching file in data/. Override e.g. `make load REL=data/20261101.as-rel2.txt.bz2`
 REL    ?= $(lastword $(sort $(wildcard data/*.as-rel2.txt.bz2)))
 RIPE   ?= data/delegated-ripencc-extended-latest
-PDB    ?= $(wildcard data/net.json)
+PDB    ?= $(lastword $(sort $(wildcard data/net.json data/peeringdb_2_dump_*.json)))
 AS2ORG ?= $(lastword $(sort $(wildcard data/*.as-org2info.jsonl.gz)))
 ARGS    = --rel $(REL) --ripe $(RIPE) $(if $(PDB),--pdb $(PDB)) $(if $(AS2ORG),--as2org $(AS2ORG))
 

@@ -63,7 +63,7 @@ Put the files in `data/`:
 |---|---|---|
 | `YYYYMM01.as-rel2.txt.bz2` (latest) | https://publicdata.caida.org/datasets/as-relationships/serial-2/ | yes |
 | `delegated-ripencc-extended-latest` | https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest | yes |
-| `net.json` (save the page) | https://www.peeringdb.com/api/net | recommended: names + network type for the embedding check |
+| `peeringdb_2_dump_YYYY_MM_DD.json` (latest day) | https://publicdata.caida.org/datasets/peeringdb/ (CAIDA's daily PeeringDB archive), or the live API https://www.peeringdb.com/api/net saved as `net.json` (rate-limited without an API key) | recommended: names + network type for the embedding check |
 | `YYYYMM01.as-org2info.jsonl.gz` | https://publicdata.caida.org/datasets/as-organizations/ | optional: organisation names where PeeringDB has none |
 
 ## 2 · Install and configure
@@ -83,11 +83,11 @@ only this demo's collections (`asns`, `transit`, `peering`) and graph (`as_graph
 ```bash
 # profile only: counts, degree distribution, components, type/country mix, top-25 PageRank preview
 python scripts/build_emea_graph.py --rel data/*.as-rel2.txt.bz2 \
-  --ripe data/delegated-ripencc-extended-latest --pdb data/net.json
+  --ripe data/delegated-ripencc-extended-latest --pdb data/peeringdb_2_dump_*.json
 
 # same, and load into ArangoDB
 python scripts/build_emea_graph.py --rel data/*.as-rel2.txt.bz2 \
-  --ripe data/delegated-ripencc-extended-latest --pdb data/net.json --load
+  --ripe data/delegated-ripencc-extended-latest --pdb data/peeringdb_2_dump_*.json --load
 
 # or write JSONL for arangoimport instead of loading directly
 python scripts/build_emea_graph.py ... --dump out/

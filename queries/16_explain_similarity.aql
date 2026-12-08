@@ -1,0 +1,51 @@
+// 16 · Why are these two networks close in embedding space?
+// Graph embeddings put nodes close together when they (1) connect to the same things and/or
+// (2) look alike (similar numbers of providers, customers and peers). This breaks both down for a pair.
+// Jaccard = shared / combined (0 = nothing in common, 1 = identical sets).
+// @default a=2856
+// @default b=5511
+// @default emb=emb_fastrp
+WITH asns  // required on clusters for traversals over named edge collections
+LET A = DOCUMENT(CONCAT("asns/", @a))
+LET B = DOCUMENT(CONCAT("asns/", @b))
+LET a_prov = (FOR v IN 1 OUTBOUND A transit RETURN v._key)
+LET b_prov = (FOR v IN 1 OUTBOUND B transit RETURN v._key)
+LET a_cust = (FOR v IN 1 INBOUND A transit RETURN v._key)
+LET b_cust = (FOR v IN 1 INBOUND B transit RETURN v._key)
+LET a_peer = (FOR v IN 1 OUTBOUND A peering RETURN v._key)
+LET b_peer = (FOR v IN 1 OUTBOUND B peering RETURN v._key)
+LET a_up = (FOR v IN 1..2 OUTBOUND A transit OPTIONS { order: "bfs", uniqueVertices: "global" } RETURN v._key)
+LET b_up = (FOR v IN 1..2 OUTBOUND B transit OPTIONS { order: "bfs", uniqueVertices: "global" } RETURN v._key)
+LET sets = [
+  { what: "providers (buys transit from)",  x: a_prov, y: b_prov },
+  { what: "upstream within 2 hops",          x: a_up,   y: b_up },
+  { what: "customers (sells transit to)",    x: a_cust, y: b_cust },
+  { what: "peers",                           x: a_peer, y: b_peer }
+]
+RETURN {
+  similarity: COSINE_SIMILARITY(A[@emb], B[@emb]),
+  relation: B._key IN a_prov ? "B is A's provider" : B._key IN a_cust ? "B is A's customer"
+          : B._key IN a_peer ? "peers" : "not directly connected",
+  networks: [
+    { asn: A.asn, name: A.name, cc: A.cc, providers: A.n_providers, customers: A.n_customers, peers: A.n_peers, cone: A.customer_cone },
+    { asn: B.asn, name: B.name, cc: B.cc, providers: B.n_providers, customers: B.n_customers, peers: B.n_peers, cone: B.customer_cone }
+  ],
+  // (1) do they connect to the same things?
+  shared_neighbourhood: (
+    FOR s IN sets
+      LET shared = INTERSECTION(s.x, s.y)
+      LET combined = LENGTH(UNION_DISTINCT(s.x, s.y))
+      RETURN {
+        what: s.what, a: LENGTH(s.x), b: LENGTH(s.y), shared: LENGTH(shared),
+        jaccard: combined == 0 ? null : LENGTH(shared) / combined,
+        examples: (FOR k IN SLICE(shared, 0, 5) LET d = DOCUMENT("asns", k) RETURN CONCAT("AS", d.asn, " ", d.name || ""))
+      }
+  ),
+  // (2) do they look alike? difference in log(1 + count): 0 = same, ~0.7 = one has double the other
+  // null = log_n_* fields missing: re-run scripts/compute_baselines.py
+  feature_gap: A.log_n_peers == null OR B.log_n_peers == null ? null : {
+    providers: ABS(A.log_n_providers - B.log_n_providers),
+    customers: ABS(A.log_n_customers - B.log_n_customers),
+    peers:     ABS(A.log_n_peers - B.log_n_peers)
+  }
+}

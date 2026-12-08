@@ -18,7 +18,7 @@ with GraphML, and query the results in AQL.
 scripts/build_emea_graph.py    filter CAIDA to the RIPE region, profile it, load it
 scripts/compute_baselines.py   reference metrics: degree, customer cone, PageRank (networkx), FastRP embeddings
 scripts/run_query.py           run any file in queries/ with bind variables, print a table
-queries/                       15 AQL queries, from sanity checks to embedding evaluation
+queries/                       17 AQL queries, from sanity checks to embedding evaluation
 data/                          put the downloaded source files here (git-ignored)
 ```
 
@@ -164,6 +164,11 @@ swamp the model. Leave out the PeeringDB fields (`pdb_type`, `pdb_scope`, `pdb_t
 self-reported and missing for ~75% of networks, names and identifiers, and `degree`, `pagerank_*`, `customer_cone` (already graph summaries).
 `cc` (country) is optional: without it, "similar" means similar role; with it, similar role *and* place.
 
+**Reading the results:** run query 17 on a network you know. If most matches have a `relation` (they
+are its own customers or peers), the embedding groups by *neighbourhood*: who you are connected to. If
+matches share a shape but no relation, it groups by *role*. FastRP on this data is strongly
+neighbourhood-driven: BT's and Arelion's nearest matches are almost all their own small customers.
+
 **Sanity check:** if query 11 returns similarity 1.0 for very different networks, the embeddings have
 collapsed (all vectors pointing the same way). Regenerate them with the log-scaled features.
 
@@ -212,6 +217,8 @@ in each file's header, or paste the query into the web UI and supply the bind va
 | 12 | `similar_networks_vector_index` | Same with a vector index (approximate) |
 | 14 | `similar_but_not_connected` | Similar role, no direct link: lookalikes and potential peers |
 | 15 | `import_gae_pagerank` | **Writes.** Copies GAE PageRank output (`results=`) onto `asns.<attr>` |
+| 16 | `explain_similarity` | Why two networks are close (`a=`, `b=`): shared providers / upstream / customers / peers, and how alike their counts are |
+| 17 | `similar_with_reasons` | Query 11 plus evidence per result: shared neighbours, shape, and whether it is directly connected |
 
 Traversal queries start with `WITH asns`. Clusters require this for traversals over named edge collections.
 
@@ -225,7 +232,8 @@ Traversal queries start with `WITH asns`. Clusters require this for traversals o
    Discuss the networks with high PageRank but a small cone: well-peered networks that are central
    without selling much transit. That is the insight degree counting misses.
 5. **Embeddings (15 min):** generate with GraphML, then use them: similar networks (11) and
-   similar-but-not-connected (14). Compare with `emb=emb_fastrp`.
+   similar-but-not-connected (14). Then ask *why*: query 17 shows the evidence behind each match and
+   query 16 drills into one pair. Compare with `emb=emb_fastrp`.
 6. **Wrap-up:** what changes on a customer's graph (fraud rings, supply chains, telco topology): the
    same two questions, "what is central?" and "what looks like this?", plus the same discipline of
    checking results against something independent.

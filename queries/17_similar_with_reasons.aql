@@ -1,0 +1,36 @@
+// 17 · Nearest networks by embedding, each with the evidence for why it is close.
+// Like query 11, plus: how many providers / 2-hop upstreams / peers it shares with the query network,
+// and its providers/customers/peers "shape" next to the query network's own.
+// Use query 16 to drill into any single pair.
+// Reading it: if most results have a `relation`, the embedding groups networks by *neighbourhood*
+// (who you are connected to). If they share a shape but no relation, it groups by *role*.
+// @default asn=2856
+// @default emb=emb_fastrp
+// @default k=15
+WITH asns  // required on clusters for traversals over named edge collections
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+LET my_prov = (FOR v IN 1 OUTBOUND me transit RETURN v._key)
+LET my_up   = (FOR v IN 1..2 OUTBOUND me transit OPTIONS { order: "bfs", uniqueVertices: "global" } RETURN v._key)
+LET my_cust = (FOR v IN 1 INBOUND me transit RETURN v._key)
+LET my_peer = (FOR v IN 1 OUTBOUND me peering RETURN v._key)
+LET my_shape = CONCAT(me.n_providers, "/", me.n_customers, "/", me.n_peers)
+FOR b IN asns
+  FILTER b._key != me._key AND b[@emb] != null
+  LET sim = COSINE_SIMILARITY(me[@emb], b[@emb])
+  SORT sim DESC
+  LIMIT @k
+  LET b_prov = (FOR v IN 1 OUTBOUND b transit RETURN v._key)
+  LET b_up   = (FOR v IN 1..2 OUTBOUND b transit OPTIONS { order: "bfs", uniqueVertices: "global" } RETURN v._key)
+  LET b_peer = (FOR v IN 1 OUTBOUND b peering RETURN v._key)
+  LET shared_prov = INTERSECTION(my_prov, b_prov)
+  RETURN {
+    asn: b.asn, name: b.name, cc: b.cc, similarity: sim,
+    shape: CONCAT(b.n_providers, "/", b.n_customers, "/", b.n_peers),
+    query_shape: my_shape,
+    shared_providers: LENGTH(shared_prov),
+    shared_upstream_2hop: LENGTH(INTERSECTION(my_up, b_up)),
+    shared_peers: LENGTH(INTERSECTION(my_peer, b_peer)),
+    relation: b._key IN my_cust ? "customer of query" : b._key IN my_prov ? "provider of query"
+            : b._key IN my_peer ? "peer of query" : null,
+    via: (FOR k IN SLICE(shared_prov, 0, 3) LET d = DOCUMENT("asns", k) RETURN d.name)
+  }

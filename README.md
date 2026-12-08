@@ -113,8 +113,20 @@ hierarchy), which is what makes the PageRank comparison in query 09 meaningful.
 ## 5 · Run PageRank in the Graph Analytics Engine
 
 Run PageRank on graph **`as_graph`** (vertices `asns`, edges `transit` + `peering`, directed as stored)
-and store the result on the vertices in an attribute such as **`pagerank_gae`**. Use the GAE UI or API
-as described in the current Arango docs (https://docs.arango.ai). The exact steps vary by platform version.
+using the GAE UI or API, as described in the current Arango docs (https://docs.arango.ai).
+
+GAE writes results to **their own collection** (e.g. `pageRank_out`), one document per vertex:
+
+```json
+{ "id": "asns/1018", "pagerank": 0.0000050928126201730635 }
+```
+
+Copy the scores onto the `asns` documents so every query can use them. This writes to `asns`; re-run it
+after each GAE run:
+
+```bash
+python scripts/run_query.py queries/15_import_gae_pagerank.aql results=pageRank_out attr=pagerank_gae
+```
 
 Then compare:
 
@@ -180,6 +192,7 @@ in each file's header, or paste the query into the web UI and supply the bind va
 | 12 | `similar_networks_vector_index` | Same with a vector index (approximate) |
 | 13 | `embedding_type_agreement` | **The embedding validation:** neighbour type agreement vs chance |
 | 14 | `similar_but_not_connected` | Similar role, no direct link: lookalikes and potential peers |
+| 15 | `import_gae_pagerank` | **Writes.** Copies GAE PageRank output (`results=`) onto `asns.<attr>` |
 
 Traversal queries start with `WITH asns`. Clusters require this for traversals over named edge collections.
 
@@ -189,7 +202,7 @@ Traversal queries start with `WITH asns`. Clusters require this for traversals o
 2. **Graph basics (10 min):** a known network's neighbourhood and upstream chain, and its customer cone.
    Queries 04-06 on BT (2856) or Deutsche Telekom (3320).
 3. **The naive answer (5 min):** "who matters?" by direct customer count. Query 03.
-4. **PageRank (15 min):** run it in GAE, look at the top 25 (query 08), then **check it** (query 09).
+4. **PageRank (15 min):** run it in GAE, import the scores (query 15), look at the top 25 (query 08), then **check it** (query 09).
    Discuss the networks with high PageRank but a small cone: well-peered networks that are central
    without selling much transit. That is the insight degree counting misses.
 5. **Embeddings (15 min):** generate with GraphML, prove they encode role (query 13: agreement

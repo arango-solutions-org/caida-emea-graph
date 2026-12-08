@@ -1,0 +1,12 @@
+// 15 · Copy Graph Analytics Engine PageRank results onto the asns documents.
+// GAE writes results to their own collection, one doc per vertex: { "id": "asns/1018", "pagerank": 5.09e-06 }.
+// This copies each score to asns.<attr> so queries 08-10 work with attr=pagerank_gae.
+// WRITES to asns. Re-run after every new GAE run. results = the GAE output collection name.
+// @default results=pageRank_out
+// @default attr=pagerank_gae
+FOR r IN @@results
+  FILTER PARSE_IDENTIFIER(r.id).collection == "asns"
+  UPDATE { _key: PARSE_IDENTIFIER(r.id).key } WITH { [@attr]: r.pagerank } IN asns
+  OPTIONS { ignoreErrors: true }
+  COLLECT WITH COUNT INTO updated
+  RETURN { updated, attribute: @attr }

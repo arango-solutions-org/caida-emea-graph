@@ -3,6 +3,7 @@
 
   python scripts/run_query.py queries/04_neighbourhood.aql asn=2856
   python scripts/run_query.py queries/08_top_pagerank.aql attr=pagerank_gae limit=50
+  python scripts/run_query.py queries/15_import_gae_pagerank.aql results=pageRank_out
 
 Bind variables are key=value pairs; numbers are passed as numbers. Defaults declared in the
 query header (lines like `// @default asn=3320`) are used when you don't pass a value.
@@ -33,8 +34,11 @@ def parse_query(path: str) -> tuple[str, dict]:
 
 
 def needed_bind_vars(aql: str) -> set[str]:
+    """Bind variables used by the query. Collection bind variables (@@name) come back as "@name"."""
     code = re.sub(r"//.*", "", aql)
-    return set(re.findall(r"(?<!@)@(\w+)", code))
+    values = set(re.findall(r"(?<![@\w])@(\w+)", code))
+    collections = {f"@{c}" for c in re.findall(r"@@(\w+)", code)}
+    return values | collections
 
 
 def fmt(v) -> str:
@@ -70,7 +74,10 @@ def main() -> None:
 
     aql, binds = parse_query(sys.argv[1])
     binds.update({k: _cast(v) for k, v in (a.split("=", 1) for a in sys.argv[2:])})
-    binds = {k: v for k, v in binds.items() if k in needed_bind_vars(aql)}
+    needed = needed_bind_vars(aql)
+    # a collection bind var is written as @@name in AQL and passed as "@name"; accept plain name=... on the CLI
+    binds = {(f"@{k}" if f"@{k}" in needed else k): v for k, v in binds.items()}
+    binds = {k: v for k, v in binds.items() if k in needed}
 
     db = ArangoClient(hosts=os.environ["ARANGO_HOST"]).db(
         os.environ.get("ARANGO_DB", "caida_emea"),

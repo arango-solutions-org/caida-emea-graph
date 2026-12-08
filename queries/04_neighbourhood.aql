@@ -1,0 +1,14 @@
+// 04 · One network's direct relationships: who it buys from, who buys from it, who it peers with.
+// Try 2856 (BT), 3320 (Deutsche Telekom), 5511 (Orange), 1299 (Arelion), 6762 (Telecom Italia Sparkle).
+// @default asn=3320
+// @default limit=15
+WITH asns  // required on clusters for traversals over named edge collections
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+RETURN {
+  network:   { asn: me.asn, name: me.name, country: me.cc, type: me.pdb_type },
+  providers: (FOR v IN 1 OUTBOUND me transit SORT v.name LIMIT @limit RETURN { asn: v.asn, name: v.name, cc: v.cc }),
+  n_customers: LENGTH(FOR v IN 1 INBOUND me transit RETURN 1),
+  customers_sample: (FOR v IN 1 INBOUND me transit SORT v.name LIMIT @limit RETURN { asn: v.asn, name: v.name, cc: v.cc }),
+  n_peers:   LENGTH(FOR v IN 1 OUTBOUND me peering RETURN 1),
+  peers_sample: (FOR v IN 1 OUTBOUND me peering SORT v.name LIMIT @limit RETURN { asn: v.asn, name: v.name, cc: v.cc })
+}

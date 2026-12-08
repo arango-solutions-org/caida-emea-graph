@@ -1,0 +1,13 @@
+// 08 · Top networks by PageRank.
+// attr = pagerank_nx (reference, from compute_baselines.py) or whatever attribute you told the
+// Graph Analytics Engine to write, e.g. pagerank_gae.
+// @default attr=pagerank_nx
+// @default limit=25
+FOR a IN asns
+  FILTER a[@attr] != null
+  SORT a[@attr] DESC
+  LIMIT @limit
+  RETURN {
+    asn: a.asn, name: a.name, country: a.cc, type: a.pdb_type,
+    pagerank: a[@attr], degree: a.degree, customer_cone: a.customer_cone
+  }

@@ -1,0 +1,10 @@
+// 00 · Sanity check: what got loaded.
+// Run first after loading. Peering edges are stored in both directions, so peerings = edges / 2.
+RETURN {
+  ases:              LENGTH(asns),
+  transit_edges:     LENGTH(transit),
+  peering_relations: LENGTH(peering) / 2,
+  countries:         LENGTH(UNIQUE(FOR a IN asns RETURN a.cc)),
+  with_peeringdb:    LENGTH(FOR a IN asns FILTER a.pdb_type != null RETURN 1),
+  with_baselines:    LENGTH(FOR a IN asns FILTER a.pagerank_nx != null RETURN 1)
+}

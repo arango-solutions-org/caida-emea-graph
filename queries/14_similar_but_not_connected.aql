@@ -1,0 +1,15 @@
+// 14 · Structurally similar networks that are NOT directly connected.
+// Shows embeddings capture *role* (similar position in the hierarchy), not just adjacency.
+// Practical angle: lookalike prospects, or peers a network could add.
+// @default asn=5511
+// @default emb=emb_fastrp
+// @default k=15
+WITH asns  // required on clusters for traversals over named edge collections
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+LET neighbours = (FOR v IN 1 ANY me transit, peering RETURN DISTINCT v._key)
+FOR b IN asns
+  FILTER b._key != me._key AND b[@emb] != null AND b._key NOT IN neighbours
+  LET sim = COSINE_SIMILARITY(me[@emb], b[@emb])
+  SORT sim DESC
+  LIMIT @k
+  RETURN { asn: b.asn, name: b.name, country: b.cc, type: b.pdb_type, similarity: sim, degree: b.degree }

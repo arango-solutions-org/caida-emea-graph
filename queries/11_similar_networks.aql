@@ -1,0 +1,16 @@
+// 11 · Networks whose embedding is most similar to a given network (exact, brute force).
+// emb = emb_fastrp (reference) or the attribute GraphML wrote, e.g. emb_graphml.
+// ~30k cosine comparisons: fast enough without a vector index.
+// @default asn=2856
+// @default emb=emb_fastrp
+// @default k=15
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+FOR b IN asns
+  FILTER b._key != me._key AND b[@emb] != null
+  LET sim = COSINE_SIMILARITY(me[@emb], b[@emb])
+  SORT sim DESC
+  LIMIT @k
+  RETURN {
+    asn: b.asn, name: b.name, country: b.cc, type: b.pdb_type, similarity: sim,
+    degree: b.degree, providers: b.n_providers, customers: b.n_customers, peers: b.n_peers
+  }

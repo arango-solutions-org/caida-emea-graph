@@ -1,0 +1,32 @@
+// 13 · Do the embeddings mean anything? An independent check.
+// For a random sample of networks with a PeeringDB type, what share of their k nearest neighbours
+// have the SAME type? Compared with chance (picking neighbours at random).
+// The embedding never saw pdb_type, so agreement well above chance = structure encodes role.
+// Sample is random, so numbers move a little between runs. ~n * 30k cosine comparisons.
+// @default emb=emb_fastrp
+// @default n=200
+// @default k=10
+LET typed = (FOR a IN asns FILTER a.pdb_type != null AND a[@emb] != null RETURN a)
+LET dist  = (FOR a IN typed COLLECT t = a.pdb_type WITH COUNT INTO c RETURN { t, share: c / LENGTH(typed) })
+LET sample = (FOR a IN typed SORT RAND() LIMIT @n RETURN a)
+LET per = (
+  FOR a IN sample
+    LET nn = (
+      FOR b IN typed
+        FILTER b._key != a._key
+        SORT COSINE_SIMILARITY(a[@emb], b[@emb]) DESC
+        LIMIT @k
+        RETURN b.pdb_type
+    )
+    RETURN { t: a.pdb_type, agree: LENGTH(FOR x IN nn FILTER x == a.pdb_type RETURN 1) / @k }
+)
+RETURN {
+  overall_agreement: AVERAGE(per[*].agree),
+  chance_agreement:  SUM(dist[* RETURN CURRENT.share * CURRENT.share]),
+  by_type: (
+    FOR r IN per COLLECT t = r.t AGGREGATE agree = AVERAGE(r.agree), n = LENGTH(1)
+    LET chance = FIRST(FOR d IN dist FILTER d.t == t RETURN d.share)
+    SORT n DESC
+    RETURN { type: t, sampled: n, agreement: agree, chance: chance, lift: agree / chance }
+  )
+}

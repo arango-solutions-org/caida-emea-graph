@@ -1,0 +1,16 @@
+// 06 · Customer cone: every network that (directly or indirectly) buys transit from this one.
+// CAIDA's standard measure of how much of the network an AS carries. Traversal over `transit` only.
+// @default asn=1299
+WITH asns  // required on clusters for traversals over named edge collections
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+LET cone = (
+  FOR v IN 1..20 INBOUND me transit
+    OPTIONS { order: "bfs", uniqueVertices: "global" }
+    RETURN v
+)
+RETURN {
+  network: { asn: me.asn, name: me.name, country: me.cc },
+  cone_size: LENGTH(cone) + 1,
+  share_of_region: (LENGTH(cone) + 1) / LENGTH(asns),
+  by_country: (FOR v IN cone COLLECT cc = v.cc WITH COUNT INTO n SORT n DESC LIMIT 10 RETURN { cc, n })
+}

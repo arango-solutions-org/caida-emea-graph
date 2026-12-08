@@ -1,0 +1,10 @@
+// 10 · The highest-PageRank network in each country (good for a "your market" slide).
+// @default attr=pagerank_nx
+// @default limit=30
+FOR a IN asns
+  FILTER a[@attr] != null
+  COLLECT cc = a.cc INTO g = a
+  LET best = FIRST(FOR x IN g SORT x[@attr] DESC LIMIT 1 RETURN x)
+  SORT best[@attr] DESC
+  LIMIT @limit
+  RETURN { country: cc, ases_in_country: LENGTH(g), leader: CONCAT("AS", best.asn, " ", best.name || ""), pagerank: best[@attr] }

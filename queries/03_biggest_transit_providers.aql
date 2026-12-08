@@ -1,0 +1,9 @@
+// 03 · Most transit customers (raw count, no graph algorithm).
+// The "obvious" answer to "who matters?". Compare it with PageRank (08) and the customer cone (09).
+// @default limit=25
+FOR e IN transit
+  COLLECT provider = e._to WITH COUNT INTO customers
+  SORT customers DESC
+  LIMIT @limit
+  LET a = DOCUMENT(provider)
+  RETURN { asn: a.asn, name: a.name, country: a.cc, type: a.pdb_type, direct_customers: customers }

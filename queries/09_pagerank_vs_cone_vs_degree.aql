@@ -1,0 +1,18 @@
+// 09 · Does PageRank agree with independent measures of importance?
+// Compares the top-N by PageRank with the top-N by customer cone (CAIDA's ranking method)
+// and by raw degree. High overlap with the cone = PageRank found real transit importance.
+// @default attr=pagerank_nx
+// @default n=50
+LET by_pr     = (FOR a IN asns FILTER a[@attr] != null SORT a[@attr] DESC LIMIT @n RETURN a._key)
+LET by_cone   = (FOR a IN asns SORT a.customer_cone DESC LIMIT @n RETURN a._key)
+LET by_degree = (FOR a IN asns SORT a.degree DESC LIMIT @n RETURN a._key)
+RETURN {
+  top_n: @n,
+  overlap_pagerank_cone:   LENGTH(INTERSECTION(by_pr, by_cone)),
+  overlap_pagerank_degree: LENGTH(INTERSECTION(by_pr, by_degree)),
+  overlap_cone_degree:     LENGTH(INTERSECTION(by_cone, by_degree)),
+  high_pagerank_small_cone: (
+    FOR k IN MINUS(by_pr, by_cone) LET a = DOCUMENT("asns", k)
+    RETURN { asn: a.asn, name: a.name, type: a.pdb_type, cone: a.customer_cone, peers: a.n_peers }
+  )
+}

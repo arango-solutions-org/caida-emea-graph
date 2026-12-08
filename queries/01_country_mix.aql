@@ -1,0 +1,7 @@
+// 01 · Which countries the networks are registered in.
+// @default limit=20
+FOR a IN asns
+  COLLECT cc = a.cc WITH COUNT INTO n
+  SORT n DESC
+  LIMIT @limit
+  RETURN { country: cc, ases: n }

@@ -1,0 +1,11 @@
+// 07 · Shortest path between two networks over any relationship (transit or peering, any direction).
+// Note: real BGP routes also obey "valley-free" policy, so this is the shortest *possible* path,
+// not necessarily the route traffic takes.
+// @default src=2856
+// @default dst=5511
+WITH asns  // required on clusters for traversals over named edge collections
+FOR v, e IN ANY SHORTEST_PATH CONCAT("asns/", @src) TO CONCAT("asns/", @dst) transit, peering
+  RETURN {
+    asn: v.asn, name: v.name, country: v.cc,
+    via: e == null ? null : (PARSE_IDENTIFIER(e._id).collection)
+  }

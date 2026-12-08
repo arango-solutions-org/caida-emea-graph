@@ -1,0 +1,12 @@
+// 12 · Same as 11, using a vector index (approximate nearest neighbours).
+// Needs a vector index on the embedding attribute first; see README "Optional: vector index".
+// Use this to show the index path; at ~30k nodes, 11 is already fast.
+// @default asn=2856
+// @default emb=emb_fastrp
+// @default k=15
+LET me = DOCUMENT(CONCAT("asns/", @asn))
+FOR b IN asns
+  LET sim = APPROX_NEAR_COSINE(b[@emb], me[@emb])
+  SORT sim DESC
+  LIMIT @k
+  RETURN { asn: b.asn, name: b.name, country: b.cc, type: b.pdb_type, similarity: sim }

@@ -1,0 +1,6 @@
+// 02 · PeeringDB network types (NSP = transit provider, Content, Cable/DSL/ISP = access, ...).
+// These are the labels used later to sanity-check the embeddings. null = not in PeeringDB.
+FOR a IN asns
+  COLLECT type = a.pdb_type WITH COUNT INTO n
+  SORT n DESC
+  RETURN { type: type == null ? "(not in PeeringDB)" : type, ases: n }

@@ -1,0 +1,11 @@
+// 05 · Upstream transit chains: follow "buys transit from" links up to the top of the hierarchy.
+// Paths end at a network that buys from nobody else in the region (a regional "tier 1").
+// @default asn=2856
+// @default depth=4
+// @default limit=20
+WITH asns  // required on clusters for traversals over named edge collections
+FOR v, e, p IN 1..@depth OUTBOUND CONCAT("asns/", @asn) transit
+  OPTIONS { uniqueVertices: "path" }
+  FILTER LENGTH(FOR x IN 1 OUTBOUND v transit LIMIT 1 RETURN 1) == 0   // v has no provider: top of chain
+  LIMIT @limit
+  RETURN CONCAT_SEPARATOR(" -> ", p.vertices[* RETURN CONCAT("AS", CURRENT.asn, " ", CURRENT.name || "")])

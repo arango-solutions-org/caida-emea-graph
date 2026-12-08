@@ -20,7 +20,8 @@ What it does:
         asns      (document)  _key = ASN; country, delegation date, name, PeeringDB type
         transit   (edge)      customer -> provider (the customer buys transit from the provider)
         peering   (edge)      peer <-> peer, stored in BOTH directions
-        graph     as_graph    asns + transit + peering
+        graph     as_graph          asns + transit + peering
+        graph     as_transit_graph  asns + transit only (for transit PageRank)
     Edge direction is chosen so that PageRank on the directed graph measures transit
     importance: customers point at the providers they buy from, peers point at each other.
     Keeping transit and peering in separate collections lets AQL traverse "transit only"
@@ -205,8 +206,9 @@ def load(docs, edges) -> None:
     db = client.db(db_name, username=os.environ["ARANGO_USER"], password=os.environ["ARANGO_PASSWORD"])
 
     # Drops and recreates ONLY this demo's graph and collections, so re-running is idempotent.
-    if db.has_graph("as_graph"):
-        db.delete_graph("as_graph")
+    for g in ("as_graph", "as_transit_graph"):
+        if db.has_graph(g):
+            db.delete_graph(g)
     for c in ("asns", "transit", "peering"):
         if db.has_collection(c):
             db.delete_collection(c)
@@ -216,6 +218,8 @@ def load(docs, edges) -> None:
     db.create_graph("as_graph", edge_definitions=[
         {"edge_collection": c, "from_vertex_collections": ["asns"], "to_vertex_collections": ["asns"]}
         for c in ("transit", "peering")])
+    db.create_graph("as_transit_graph", edge_definitions=[
+        {"edge_collection": "transit", "from_vertex_collections": ["asns"], "to_vertex_collections": ["asns"]}])
 
     for coll, rows in (("asns", docs), ("transit", edges["transit"]), ("peering", edges["peering"])):
         for i in range(0, len(rows), 10_000):

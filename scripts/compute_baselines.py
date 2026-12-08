@@ -12,12 +12,20 @@ Attributes written to each `asns` document:
   n_peers        settlement-free peers                   (peering, counted once)
   customer_cone  ASes reachable by following customer links downwards (incl. itself);
                  CAIDA's standard measure of how much of the network an AS carries
-  pagerank_nx    PageRank on the directed graph as stored (damping 0.85), computed with networkx
+  pagerank_nx    PageRank on the directed graph as stored (damping 0.85), computed with networkx.
+                 Peering is ~85% of all relationships, so this mostly rewards well-peered networks.
+  pagerank_transit_nx  PageRank on transit edges only (customer -> provider): transit importance
+  log_n_providers, log_n_customers, log_n_peers
+                 log(1 + count): the counts are heavy-tailed (1 to 4,000+), so use these, not the raw
+                 counts, as GraphML node features
   emb_fastrp     64-dim FastRP structural embedding (deterministic, seed 42), L2-normalised
 
 Usage:
   python scripts/compute_baselines.py              # env: ARANGO_HOST/USER/PASSWORD/DB
   python scripts/compute_baselines.py --no-embed   # skip embeddings
+
+Also creates the named graph `as_transit_graph` (asns + transit only) if it does not exist, so the
+Graph Analytics Engine can run PageRank on transit alone. Nothing is dropped.
 """
 from __future__ import annotations
 
@@ -74,6 +82,10 @@ def structural_metrics(keys: list[str], edges: list[tuple[str, str, str]]) -> di
     cone = {k: 1 + len(nx.descendants(down, k)) if down.out_degree(k) else 1 for k in keys}
 
     pr = nx.pagerank(G, alpha=0.85)
+    T = nx.DiGraph()
+    T.add_nodes_from(keys)
+    T.add_edges_from((a, b) for a, b, t in edges if t == "c2p")
+    pr_transit = nx.pagerank(T, alpha=0.85)
     return {
         k: {
             "degree": U.degree(k),
@@ -82,6 +94,10 @@ def structural_metrics(keys: list[str], edges: list[tuple[str, str, str]]) -> di
             "n_peers": peers[k],
             "customer_cone": cone[k],
             "pagerank_nx": pr[k],
+            "pagerank_transit_nx": pr_transit[k],
+            "log_n_providers": float(np.log1p(providers[k])),
+            "log_n_customers": float(np.log1p(customers[k])),
+            "log_n_peers": float(np.log1p(peers[k])),
         }
         for k in keys
     }
@@ -115,12 +131,21 @@ def fastrp(keys: list[str], edges: list[tuple[str, str, str]], dim: int = EMB_DI
     return emb / (np.linalg.norm(emb, axis=1, keepdims=True) + 1e-12)
 
 
+def ensure_transit_graph(db) -> None:
+    """Named graph over transit edges only, for transit PageRank in GAE. Idempotent, drops nothing."""
+    if not db.has_graph("as_transit_graph"):
+        db.create_graph("as_transit_graph", edge_definitions=[
+            {"edge_collection": "transit", "from_vertex_collections": ["asns"], "to_vertex_collections": ["asns"]}])
+        print("created graph as_transit_graph (asns + transit)")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-embed", action="store_true")
     a = ap.parse_args()
 
     db = connect()
+    ensure_transit_graph(db)
     keys, edges = read_graph(db)
     print(f"read {len(keys):,} ASes and {len(edges):,} edge documents (transit + peering)")
 
@@ -133,11 +158,12 @@ def main() -> None:
     rows = [{"_key": k, **v} for k, v in metrics.items()]
     for i in range(0, len(rows), 5_000):
         db.collection("asns").import_bulk(rows[i : i + 5_000], on_duplicate="update")
-    for f in ("customer_cone", "pagerank_nx", "degree"):
+    for f in ("customer_cone", "pagerank_nx", "pagerank_transit_nx", "degree"):
         db.collection("asns").add_persistent_index(fields=[f])
 
-    top = sorted(rows, key=lambda r: -r["pagerank_nx"])[:10]
-    print("written. top 10 by pagerank_nx:", ", ".join(f"AS{r['_key']}" for r in top))
+    for attr in ("pagerank_nx", "pagerank_transit_nx"):
+        top = sorted(rows, key=lambda r: -r[attr])[:10]
+        print(f"top 10 by {attr}:", ", ".join(f"AS{r['_key']}" for r in top))
 
 
 if __name__ == "__main__":

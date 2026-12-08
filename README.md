@@ -38,10 +38,11 @@ CAIDA infers these relationships from public BGP routing data every month.
 asns     (vertices)  _key = ASN
          asn, cc (country), delegated, name, as_name, pdb_type, pdb_scope, pdb_traffic
          + after compute_baselines.py: degree, n_providers, n_customers, n_peers,
-           customer_cone, pagerank_nx, emb_fastrp
+           customer_cone, pagerank_nx, pagerank_transit_nx, log_n_*, emb_fastrp
 transit  (edges)     customer -> provider          _key "<customer>-<provider>"
 peering  (edges)     peer -> peer, both directions _key "<a>-<b>" and "<b>-<a>"
-as_graph (named graph over all three)
+as_graph          (named graph: asns + transit + peering)
+as_transit_graph  (named graph: asns + transit only, for transit PageRank)
 ```
 
 **Edge direction is deliberate.** Customers point at the providers they buy from, so on the directed
@@ -101,8 +102,8 @@ The `Makefile` wraps these: `make profile`, `make load`, `make baselines`.
 python scripts/compute_baselines.py
 ```
 
-Writes `degree`, `n_providers`, `n_customers`, `n_peers`, `customer_cone`, `pagerank_nx` and a 64-dim
-`emb_fastrp` embedding onto every `asns` document (about 15 seconds at this size). These serve two purposes:
+Writes `degree`, `n_providers`, `n_customers`, `n_peers` (plus `log_n_*` versions), `customer_cone`,
+`pagerank_nx`, `pagerank_transit_nx` and a 64-dim `emb_fastrp` embedding onto every `asns` document (under a minute at this size). It also creates the `as_transit_graph` named graph if missing. These serve two purposes:
 
 1. Every query below works straight away, before you touch GAE or GraphML.
 2. They are the known-good answers you compare the platform's results against.
@@ -112,8 +113,12 @@ hierarchy), which is what makes the PageRank comparison in query 09 meaningful.
 
 ## 5 · Run PageRank in the Graph Analytics Engine
 
-Run PageRank on graph **`as_graph`** (vertices `asns`, edges `transit` + `peering`, directed as stored)
-using the GAE UI or API, as described in the current Arango docs (https://docs.arango.ai).
+Run PageRank **twice** with the GAE UI or API (see https://docs.arango.ai):
+
+| Run | Graph | Measures | Import as |
+|---|---|---|---|
+| A | `as_graph` (transit + peering) | Overall connectedness. Peering is ~85% of relationships, so well-peered hosting and IXP-heavy networks dominate | `pagerank_gae` |
+| B | `as_transit_graph` (transit only) | Transit importance: who the region's traffic ultimately depends on | `pagerank_transit_gae` |
 
 GAE writes results to **their own collection** (e.g. `pageRank_out`), one document per vertex:
 
@@ -122,21 +127,29 @@ GAE writes results to **their own collection** (e.g. `pageRank_out`), one docume
 ```
 
 Copy the scores onto the `asns` documents so every query can use them. This writes to `asns`; re-run it
-after each GAE run:
+after each GAE run, with the output collection of that run:
 
 ```bash
 python scripts/run_query.py queries/15_import_gae_pagerank.aql results=pageRank_out attr=pagerank_gae
+python scripts/run_query.py queries/15_import_gae_pagerank.aql results=<run B output> attr=pagerank_transit_gae
 ```
 
-Then compare:
+Then compare each against the reference values and against the customer cone:
 
 ```bash
 python scripts/run_query.py queries/08_top_pagerank.aql attr=pagerank_gae
 python scripts/run_query.py queries/09_pagerank_vs_cone_vs_degree.aql attr=pagerank_gae
+python scripts/run_query.py queries/09_pagerank_vs_cone_vs_degree.aql attr=pagerank_transit_gae
 ```
 
-GAE and `pagerank_nx` should produce near-identical rankings. Small differences come from damping and
-convergence settings.
+GAE should match `pagerank_nx` / `pagerank_transit_nx`. On the December 2026 data, run A's top 10 was
+identical to `pagerank_nx`.
+
+**What to expect, and the teaching point.** Run A overlaps with degree (43 of the top 50) far more than
+with the customer cone (15 of 50). Its top two are i3D.net and Hetzner (4,000+ and 3,000+ peers, cones
+under 130). Run B should instead surface the carriers the cone ranks highest: Arelion, GTT, Orange,
+Telecom Italia Sparkle, Deutsche Telekom. Same algorithm, different edges, different meaning of
+"important". Always say which graph you ran it on.
 
 ## 6 · Generate node embeddings with GraphML
 
@@ -145,6 +158,17 @@ such as **`emb_graphml`** (see the GraphML section of https://docs.arango.ai). G
 embeddings **unsupervised**, from graph structure alone, so the same vectors serve both uses: similarity
 search here, and features for a supervised model later. **Do not give the model `pdb_type` as a
 feature**. It is the held-out label used to judge the embeddings.
+
+**Node features to select:** `log_n_providers`, `log_n_customers`, `log_n_peers` (written by
+`compute_baselines.py`). Use the log versions: the raw counts run from 1 to 4,000+ and, unscaled, they
+swamp the model. Leave out `pdb_type`, `pdb_scope`, `pdb_traffic` (the label or close proxies),
+names and identifiers, and `degree`, `pagerank_*`, `customer_cone` (already graph summaries).
+`cc` (country) is optional: without it, "similar" means similar role; with it, similar role *and* place.
+
+**Sanity check before trusting them:** query 13 should show agreement clearly above chance. For
+reference, `emb_fastrp` scores about 0.37 against a chance level of about 0.25 on this data. If
+query 11 returns similarity 1.0 for very different networks, the embeddings have collapsed (all
+vectors pointing the same way). Regenerate them with the log-scaled features.
 
 Then evaluate and use them:
 
@@ -213,8 +237,8 @@ Traversal queries start with `WITH asns`. Clusters require this for traversals o
 
 ## Interpreting results honestly
 
-- **PageRank direction matters.** On the stored direction it measures transit importance. Run it
-  undirected and it becomes closer to plain connectivity. Say which one you ran.
+- **Which edges you rank over matters more than direction.** With peering included, PageRank largely
+  tracks how well-peered a network is. On transit only it measures transit importance. Say which you ran.
 - **High PageRank does not mean big network.** It means the region's paths depend on you. Content networks
   with heavy peering can rank surprisingly high, which is worth discussing.
 - **Embeddings capture structure only.** They will not know two networks are in the same country unless
